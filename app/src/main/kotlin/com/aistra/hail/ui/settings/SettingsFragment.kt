@@ -2,6 +2,7 @@ package com.aistra.hail.ui.settings
 
 import android.Manifest.permission.CHANGE_COMPONENT_ENABLED_STATE
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
@@ -238,6 +239,32 @@ class SettingsFragment : MainFragment(), MenuProvider {
                 icon = Icons.Outlined.NotificationsActive
             )
             horizontalDivider()
+            preferenceCategory(key = "caller", title = { Text(text = stringResource(R.string.title_caller_filter)) })
+            listPreference(
+                key = HailData.CALLER_FILTER,
+                defaultValue = HailData.ACTION_NONE,
+                values = HailData.CALLER_FILTER_VALUES,
+                entriesId = R.array.caller_filter_entries,
+                titleId = R.string.caller_filter,
+                icon = Icons.Outlined.Security
+            )
+            item(key = HailData.CALLER_FILTER_APPS, contentType = "Preference") {
+                val filter = rememberPreferenceState(HailData.CALLER_FILTER, HailData.ACTION_NONE)
+                val selected = rememberPreferenceState(HailData.CALLER_FILTER_APPS, emptySet<String>())
+                Preference(
+                    title = { Text(text = stringResource(R.string.caller_filter_apps)) },
+                    enabled = filter.value != HailData.ACTION_NONE,
+                    icon = { Icon(imageVector = Icons.Outlined.Checklist, contentDescription = null) },
+                    summary = { Text(text = stringResource(R.string.msg_selected, selected.value.size.toString())) },
+                    onClick = { showCallerDialog(selected) })
+            }
+            switchPreference(
+                key = HailData.BLOCK_SELF_START,
+                defaultValue = false,
+                titleId = R.string.block_self_start,
+                icon = Icons.Outlined.Block
+            )
+            horizontalDivider()
             preferenceCategory(key = "shortcuts", title = { Text(text = stringResource(R.string.title_shortcuts)) })
             preference(
                 key = "add_pin_shortcut",
@@ -353,6 +380,25 @@ class SettingsFragment : MainFragment(), MenuProvider {
 
     private fun iconPackName(pack: String): String = if (pack == HailData.ACTION_NONE) getString(R.string.action_none)
     else HPackages.getApplicationInfoOrNull(pack)?.loadLabel(app.packageManager)?.toString() ?: pack
+
+    private fun showCallerDialog(state: MutableState<Set<String>>) {
+        val selected = state.value.toMutableSet()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                HPackages.getInstalledApplications()
+                    // Resource overlays have no code, so they cannot start anything.
+                    .filter { it.packageName != app.packageName && it.flags and ApplicationInfo.FLAG_HAS_CODE != 0 }
+                    .map { it.packageName to it.loadLabel(app.packageManager).toString() }
+                    .sortedWith(compareBy({ it.first !in selected }, { it.second.lowercase() }))
+            }
+            MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.caller_filter_apps).setMultiChoiceItems(
+                apps.map { (pkg, name) -> if (name == pkg) pkg else "$name\n$pkg" }.toTypedArray(),
+                BooleanArray(apps.size) { apps[it].first in selected }) { _, index, isChecked ->
+                if (isChecked) selected.add(apps[index].first) else selected.remove(apps[index].first)
+            }.setPositiveButton(android.R.string.ok) { _, _ -> state.value = selected }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+    }
 
     private fun addPinShortcut() {
         MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.action_add_pin_shortcut)

@@ -220,6 +220,10 @@ or use following `schema`:
 
 - `hail://lock_freeze`
 
+`LAUNCH` and all `UNFREEZE` actions obey `Settings > Launch control`, where you can blacklist or whitelist the calling
+apps and block apps from starting themselves. With the whitelist, select your launcher if it uses the Xposed module, and
+`Shell` if you use adb.
+
 ## Help Translate
 
 To translate Hail into your language, or to improve an existing translation,

@@ -43,6 +43,10 @@ class ApiActivity : ComponentActivity() {
     }
 
     private fun handleAction(action: String?): Boolean {
+        if (action in UNFREEZE_ACTIONS && !checkCaller(
+                if (action == HailApi.ACTION_LAUNCH || action == HailApi.ACTION_UNFREEZE) rawTargetPackage else null
+            )
+        ) return true
         when (action) {
             Intent.ACTION_SHOW_APP_INFO -> {
                 setContent { AppTheme { RedirectBottomSheet(requirePackage) } }
@@ -70,6 +74,35 @@ class ApiActivity : ComponentActivity() {
             else -> throw IllegalArgumentException("Unknown action:\n$action")
         }
         return true
+    }
+
+    private val callerPackage: String? by lazy {
+        // Callers can forge these extras; without them getReferrer() returns the package recorded by the system.
+        intent.removeExtra(Intent.EXTRA_REFERRER)
+        intent.removeExtra(Intent.EXTRA_REFERRER_NAME)
+        referrer?.host
+    }
+
+    // Before Android 14, Hail's own quick settings tile is launched by System UI.
+    private val isExemptCaller: Boolean
+        get() = callerPackage == packageName || callerPackage == "com.android.systemui"
+
+    private val rawTargetPackage: String?
+        get() = if (intent.action == Intent.ACTION_VIEW) intent.data?.getQueryParameter(HailData.KEY_PACKAGE)
+        else intent.getStringExtra(HailData.KEY_PACKAGE)
+
+    private fun checkCaller(targetPackage: String?): Boolean {
+        val caller = callerPackage
+        if (isExemptCaller || HailData.isCallerAllowed(caller, targetPackage)) return true
+        showCallerBlocked(caller)
+        return false
+    }
+
+    private fun showCallerBlocked(caller: String?) {
+        HUI.showToast(
+            R.string.msg_caller_blocked,
+            caller?.let { HPackages.getApplicationInfoOrNull(it)?.loadLabel(packageManager) ?: it } ?: "?"
+        )
     }
 
     /**
@@ -218,8 +251,14 @@ class ApiActivity : ComponentActivity() {
     private fun setListFrozen(
         frozen: Boolean, list: List<AppInfo> = HailData.checkedList, skipWhitelisted: Boolean = false
     ) {
-        val filtered =
+        val candidates =
             list.filter { AppManager.isAppFrozen(it.packageName) != frozen && !(skipWhitelisted && it.whitelisted) }
+        val blockSelf = !frozen && HailData.blockSelfStart && !isExemptCaller && callerPackage != null
+        val filtered = if (blockSelf) candidates.filter { it.packageName != callerPackage } else candidates
+        if (blockSelf && filtered.isEmpty() && candidates.isNotEmpty()) {
+            showCallerBlocked(callerPackage)
+            return
+        }
         when (val result = AppManager.setListFrozen(frozen, *filtered.toTypedArray())) {
             null -> throw IllegalStateException(getString(R.string.permission_denied))
             else -> {
@@ -234,5 +273,11 @@ class ApiActivity : ComponentActivity() {
     private fun lockScreen(freezeAll: Boolean) {
         if (freezeAll) setListFrozen(true)
         if (AppManager.lockScreen.not()) throw IllegalStateException(getString(R.string.permission_denied))
+    }
+
+    private companion object {
+        val UNFREEZE_ACTIONS = setOf(
+            HailApi.ACTION_LAUNCH, HailApi.ACTION_UNFREEZE, HailApi.ACTION_UNFREEZE_TAG, HailApi.ACTION_UNFREEZE_ALL
+        )
     }
 }
