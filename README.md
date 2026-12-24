@@ -1,6 +1,6 @@
 English | [简体中文](README.zh_CN.md) | [日本語](README.ja.md)
 
-# Hail 雹
+# Hail fix
 
 [![Android CI status](https://github.com/aistra0528/Hail/workflows/Android%20CI/badge.svg)](https://github.com/aistra0528/Hail/actions)
 [![Translation status](https://hosted.weblate.org/widgets/hail/-/svg-badge.svg)](https://hosted.weblate.org/engage/hail/)
