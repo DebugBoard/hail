@@ -2,7 +2,6 @@ package com.aistra.hail.ui.settings
 
 import android.Manifest.permission.CHANGE_COMPONENT_ENABLED_STATE
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
@@ -23,6 +22,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
@@ -80,6 +83,20 @@ class SettingsFragment : MainFragment(), MenuProvider {
     @Composable
     private fun SettingsScreen() {
         val autoFreezeAfterLock = rememberPreferenceState(HailData.AUTO_FREEZE_AFTER_LOCK, false)
+        val callerFilter = rememberPreferenceState(HailData.CALLER_FILTER, HailData.ACTION_NONE)
+        val callerFilterApps = rememberPreferenceState(HailData.CALLER_FILTER_APPS, emptySet<String>())
+        var showCallerPicker by remember { mutableStateOf(false) }
+        if (showCallerPicker) {
+            CallerAppPickerDialog(
+                isWhitelist = callerFilter.value == HailData.CALLER_WHITELIST,
+                initialSelected = callerFilterApps.value,
+                onDismiss = { showCallerPicker = false },
+                onConfirm = {
+                    callerFilterApps.value = it
+                    showCallerPicker = false
+                }
+            )
+        }
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             listPreference(
                 key = HailData.WORKING_MODE,
@@ -249,14 +266,12 @@ class SettingsFragment : MainFragment(), MenuProvider {
                 icon = Icons.Outlined.Security
             )
             item(key = HailData.CALLER_FILTER_APPS, contentType = "Preference") {
-                val filter = rememberPreferenceState(HailData.CALLER_FILTER, HailData.ACTION_NONE)
-                val selected = rememberPreferenceState(HailData.CALLER_FILTER_APPS, emptySet<String>())
                 Preference(
                     title = { Text(text = stringResource(R.string.caller_filter_apps)) },
-                    enabled = filter.value != HailData.ACTION_NONE,
+                    enabled = callerFilter.value != HailData.ACTION_NONE,
                     icon = { Icon(imageVector = Icons.Outlined.Checklist, contentDescription = null) },
-                    summary = { Text(text = stringResource(R.string.msg_selected, selected.value.size.toString())) },
-                    onClick = { showCallerDialog(selected) })
+                    summary = { Text(text = stringResource(R.string.msg_selected, callerFilterApps.value.size.toString())) },
+                    onClick = { showCallerPicker = true })
             }
             switchPreference(
                 key = HailData.BLOCK_SELF_START,
@@ -380,25 +395,6 @@ class SettingsFragment : MainFragment(), MenuProvider {
 
     private fun iconPackName(pack: String): String = if (pack == HailData.ACTION_NONE) getString(R.string.action_none)
     else HPackages.getApplicationInfoOrNull(pack)?.loadLabel(app.packageManager)?.toString() ?: pack
-
-    private fun showCallerDialog(state: MutableState<Set<String>>) {
-        val selected = state.value.toMutableSet()
-        viewLifecycleOwner.lifecycleScope.launch {
-            val apps = withContext(Dispatchers.IO) {
-                HPackages.getInstalledApplications()
-                    // Resource overlays have no code, so they cannot start anything.
-                    .filter { it.packageName != app.packageName && it.flags and ApplicationInfo.FLAG_HAS_CODE != 0 }
-                    .map { it.packageName to it.loadLabel(app.packageManager).toString() }
-                    .sortedWith(compareBy({ it.first !in selected }, { it.second.lowercase() }))
-            }
-            MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.caller_filter_apps).setMultiChoiceItems(
-                apps.map { (pkg, name) -> if (name == pkg) pkg else "$name\n$pkg" }.toTypedArray(),
-                BooleanArray(apps.size) { apps[it].first in selected }) { _, index, isChecked ->
-                if (isChecked) selected.add(apps[index].first) else selected.remove(apps[index].first)
-            }.setPositiveButton(android.R.string.ok) { _, _ -> state.value = selected }
-                .setNegativeButton(android.R.string.cancel, null).show()
-        }
-    }
 
     private fun addPinShortcut() {
         MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.action_add_pin_shortcut)

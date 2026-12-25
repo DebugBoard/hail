@@ -164,6 +164,10 @@
     <string name="caller_filter_blacklist">Blacklist: all except selected</string>
     <string name="caller_filter_whitelist">Whitelist: only selected</string>
     <string name="caller_filter_apps">Select apps</string>
+    <string name="caller_whitelist_title">Whitelist</string>
+    <string name="caller_blacklist_title">Blacklist</string>
+    <string name="caller_filter_all">All</string>
+    <string name="caller_filter_selected">Selected (%d)</string>
     <string name="block_self_start">Block apps from starting themselves</string>
     <string name="msg_caller_blocked">Blocked from starting frozen apps: %s</string>
 </resources>
