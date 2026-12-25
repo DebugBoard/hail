@@ -221,8 +221,9 @@ or use following `schema`:
 - `hail://lock_freeze`
 
 `LAUNCH` and all `UNFREEZE` actions obey `Settings > Launch control`, where you can blacklist or whitelist the calling
-apps and block apps from starting themselves. With the whitelist, select your launcher if it uses the Xposed module, and
-`Shell` if you use adb.
+apps and block apps from starting themselves. Scope the Xposed module to System Framework (`system`) so any allowed app
+(including launchers and widget apps) can launch suspended apps without adding each app to the LSPosed scope; with the
+whitelist, select your launcher, widget apps, and `Shell` if you use adb.
 
 ## Help Translate
 

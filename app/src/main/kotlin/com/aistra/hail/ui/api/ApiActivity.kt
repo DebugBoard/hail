@@ -2,12 +2,14 @@ package com.aistra.hail.ui.api
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.PackageManager.NameNotFoundException
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.annotation.StringRes
+import androidx.core.content.IntentCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -221,11 +223,23 @@ class ApiActivity : ComponentActivity() {
 
     private fun launchApp(pkg: String, tagId: Int? = null) {
         if (tagId != null) setListFrozen(false, HailData.checkedList.filter { tagId in it.tagIdList })
+        val pendingIntent = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, IntentSender::class.java)
         if (AppManager.isAppFrozen(pkg) && AppManager.setAppFrozen(pkg, false)) {
             app.setAutoFreezeService()
         }
         if (HailData.workingMode == HailData.MODE_ISLAND_HIDE) {
             HIsland.ensureLaunchIntentExists(packageName)
+        }
+        if (pendingIntent != null) {
+            // Avoid replaying into system_server while still suspended, which would loop back here.
+            if (AppManager.isAppFrozen(pkg)) throw IllegalStateException(getString(R.string.permission_denied))
+            HShortcuts.addDynamicShortcut(pkg)
+            runCatching {
+                startIntentSender(pendingIntent, null, 0, 0, 0)
+            }.onFailure {
+                packageManager.getLaunchIntentForPackage(pkg)?.let(::startActivity) ?: throw it
+            }
+            return
         }
         packageManager.getLaunchIntentForPackage(pkg)?.let {
             HShortcuts.addDynamicShortcut(pkg)
