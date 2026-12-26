@@ -78,11 +78,6 @@
         <item>@string/action_lock</item>
         <item>@string/action_lock_freeze</item>
     </string-array>
-    <string-array name="caller_filter_entries">
-        <item>@string/caller_filter_none</item>
-        <item>@string/caller_filter_blacklist</item>
-        <item>@string/caller_filter_whitelist</item>
-    </string-array>
     <string-array name="dynamic_shortcut_entries">
         <item>@string/action_none</item>
         <item>@string/action_freeze_all</item>

@@ -133,10 +133,6 @@ object HailData {
         ACTION_LOCK_FREEZE
     )
 
-    const val CALLER_FILTER = "caller_filter"
-    const val CALLER_BLACKLIST = "blacklist"
-    const val CALLER_WHITELIST = "whitelist"
-    val CALLER_FILTER_VALUES = listOf(ACTION_NONE, CALLER_BLACKLIST, CALLER_WHITELIST)
     const val CALLER_FILTER_APPS = "caller_filter_apps"
     const val BLOCK_SELF_START = "block_self_start"
 
@@ -167,15 +163,11 @@ object HailData {
     val dynamicShortcutAction get() = sp.getString(DYNAMIC_SHORTCUT_ACTION, ACTION_NONE)!!
     val blockSelfStart get() = sp.getBoolean(BLOCK_SELF_START, false)
 
-    /** Whether [caller] may unfreeze [target] (or apps in general when [target] is null). An unidentified (null) caller is only rejected by the whitelist. */
+    /** Whether [caller] is an approved app opener allowed to unfreeze [target]. */
     fun isCallerAllowed(caller: String?, target: String? = null): Boolean {
-        if (blockSelfStart && caller != null && caller == target) return false
-        val selected = sp.getStringSet(CALLER_FILTER_APPS, null).orEmpty()
-        return when (sp.getString(CALLER_FILTER, ACTION_NONE)) {
-            CALLER_BLACKLIST -> caller !in selected
-            CALLER_WHITELIST -> caller in selected
-            else -> true
-        }
+        if (caller == null) return false
+        if (blockSelfStart && caller == target) return false
+        return caller in sp.getStringSet(CALLER_FILTER_APPS, null).orEmpty()
     }
 
     private val dir = "${app.filesDir.path}/v1"

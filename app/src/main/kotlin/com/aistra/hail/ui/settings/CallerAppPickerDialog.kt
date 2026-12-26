@@ -48,7 +48,6 @@ private data class CallerAppItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CallerAppPickerDialog(
-    isWhitelist: Boolean,
     initialSelected: Set<String>,
     onDismiss: () -> Unit,
     onConfirm: (Set<String>) -> Unit,
@@ -129,9 +128,7 @@ fun CallerAppPickerDialog(
                     title = {
                         Column {
                             Text(
-                                text = stringResource(
-                                    if (isWhitelist) R.string.caller_whitelist_title else R.string.caller_blacklist_title
-                                ),
+                                text = stringResource(R.string.caller_filter_apps),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

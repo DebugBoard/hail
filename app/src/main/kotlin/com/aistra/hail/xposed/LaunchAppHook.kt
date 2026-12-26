@@ -9,6 +9,7 @@ import android.content.IntentSender
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
+import android.os.Binder
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
@@ -28,6 +29,7 @@ class LaunchAppHook : XposedModule() {
     override fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
         if (!HTarget.O) return
         hookSystemServer(param.classLoader)
+        hookProcessList(param.classLoader)
     }
 
     @Throws(Throwable::class)
@@ -161,6 +163,96 @@ class LaunchAppHook : XposedModule() {
 
         private fun field(cls: Class<*>, name: String): Field =
             cls.getDeclaredField(name).apply { isAccessible = true }
+    }
+
+    private fun hookProcessList(classLoader: ClassLoader) {
+        runCatching {
+            val processListClass = classLoader.loadClass("com.android.server.am.ProcessList")
+            val processRecordClass = classLoader.loadClass("com.android.server.am.ProcessRecord")
+            val processRecordInfoField = processRecordClass.getDeclaredField("info").apply { isAccessible = true }
+            val pmLookup = SuspendedPackageLookup(classLoader)
+
+            // Block any new process spawn (services, bindService, providers, broadcasts, jobs, alarms) while suspended.
+            processListClass.declaredMethods.filter {
+                it.name == "startProcessLocked" &&
+                    it.returnType == processRecordClass &&
+                    it.parameterTypes.size >= 2 &&
+                    it.parameterTypes[1] == ApplicationInfo::class.java
+            }.forEach { method ->
+                hook(method).intercept { chain ->
+                    val appInfo = chain.args.getOrNull(1) as? ApplicationInfo
+                    if (appInfo != null && pmLookup.isBlockedSuspendedApp(appInfo)) return@intercept null
+                    chain.proceed()
+                }
+            }
+
+            // Also cover direct ProcessRecord restarts (e.g. sticky service restarts / on-hold processes).
+            processListClass.declaredMethods.filter {
+                it.name == "startProcessLocked" &&
+                    it.returnType == Boolean::class.javaPrimitiveType &&
+                    it.parameterTypes.size >= 6 &&
+                    it.parameterTypes[0] == processRecordClass
+            }.forEach { method ->
+                hook(method).intercept { chain ->
+                    val record = chain.args.getOrNull(0)
+                    val appInfo = record?.let { runCatching { processRecordInfoField.get(it) as? ApplicationInfo }.getOrNull() }
+                    if (appInfo != null && pmLookup.isBlockedSuspendedApp(appInfo)) return@intercept false
+                    chain.proceed()
+                }
+            }
+
+            // Deoptimize AMS / ProcessList wrapper methods so AOT inlining cannot skip our hooks.
+            processListClass.declaredMethods
+                .filter { it.name == "startProcessLocked" && it.parameterTypes.size <= 4 }
+                .forEach { deoptimize(it) }
+            runCatching {
+                classLoader.loadClass("com.android.server.am.ActivityManagerService").declaredMethods
+                    .filter { it.name == "startProcessLocked" }
+                    .forEach { deoptimize(it) }
+            }
+        }.onFailure {
+            log(Log.ERROR, TAG, "Failed to hook ProcessList.startProcessLocked", it)
+        }
+    }
+
+    private class SuspendedPackageLookup(private val classLoader: ClassLoader) {
+        @Volatile
+        private var pmInternal: Any? = null
+        @Volatile
+        private var isSuspendedMethod: Method? = null
+
+        fun isBlockedSuspendedApp(appInfo: ApplicationInfo): Boolean = runCatching {
+            // Never block core system UIDs (< 10000) or Hail itself.
+            if (appInfo.uid % PER_USER_RANGE < Process.FIRST_APPLICATION_UID) return false
+            val pkg = appInfo.packageName ?: return false
+            if (pkg == BuildConfig.APPLICATION_ID) return false
+
+            val pmi = resolvePmInternal()
+            val method = isSuspendedMethod
+            if (pmi != null && method != null) {
+                val token = Binder.clearCallingIdentity()
+                return try {
+                    method.invoke(pmi, pkg, appInfo.uid / PER_USER_RANGE) as? Boolean ?: false
+                } finally {
+                    Binder.restoreCallingIdentity(token)
+                }
+            }
+            appInfo.flags and ApplicationInfo.FLAG_SUSPENDED != 0
+        }.getOrDefault(false)
+
+        private fun resolvePmInternal(): Any? {
+            pmInternal?.let { return it }
+            val localServices = classLoader.loadClass("com.android.server.LocalServices")
+            val pmiClass = classLoader.loadClass("android.content.pm.PackageManagerInternal")
+            val service = localServices.getMethod("getService", Class::class.java).invoke(null, pmiClass) ?: return null
+            isSuspendedMethod = pmiClass.getMethod("isPackageSuspended", String::class.java, Int::class.javaPrimitiveType)
+            pmInternal = service
+            return service
+        }
+
+        private companion object {
+            const val PER_USER_RANGE = 100000
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)

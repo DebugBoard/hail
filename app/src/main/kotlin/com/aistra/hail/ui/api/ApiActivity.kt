@@ -227,9 +227,6 @@ class ApiActivity : ComponentActivity() {
         if (AppManager.isAppFrozen(pkg) && AppManager.setAppFrozen(pkg, false)) {
             app.setAutoFreezeService()
         }
-        if (HailData.workingMode == HailData.MODE_ISLAND_HIDE) {
-            HIsland.ensureLaunchIntentExists(packageName)
-        }
         if (pendingIntent != null) {
             // Avoid replaying into system_server while still suspended, which would loop back here.
             if (AppManager.isAppFrozen(pkg)) throw IllegalStateException(getString(R.string.permission_denied))

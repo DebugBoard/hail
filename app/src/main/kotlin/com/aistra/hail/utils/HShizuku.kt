@@ -105,9 +105,7 @@ object HShizuku {
 
     fun setAppSuspended(packageName: String, suspended: Boolean): Boolean {
         HPackages.getApplicationInfoOrNull(packageName) ?: return false
-        if (HTarget.P) setAppRestricted(packageName, suspended)
-        if (suspended) forceStopApp(packageName)
-        return runCatching {
+        val ok = runCatching {
             val pm = asInterface("android.content.pm.IPackageManager", "package")
             (when {
                 HTarget.U -> runCatching {
@@ -149,6 +147,12 @@ object HShizuku {
             HLog.e(it)
             false
         }
+        if (ok) {
+            if (HTarget.P) setAppRestricted(packageName, suspended)
+            // Kill after suspending so system_server immediately blocks any process respawn.
+            if (suspended) forceStopApp(packageName)
+        }
+        return ok
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)

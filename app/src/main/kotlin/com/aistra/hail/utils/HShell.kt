@@ -4,10 +4,11 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 
 object HShell {
-    private fun getCurrentUserId(): Int = execSU("am get-current-user").second?.trim()?.toIntOrNull() ?: 0
-
     private val userArg: String
-        get() = "--user ${getCurrentUserId()}"
+        get() = "--user ${HPackages.myUserId}"
+
+    private fun isSafePackage(packageName: String): Boolean =
+        packageName.isNotEmpty() && packageName.all { it.isLetterOrDigit() || it == '.' || it == '_' }
 
     fun execute(command: String, root: Boolean): Pair<Int, String?> = runCatching {
         ProcessBuilder(if (root) "su" else "sh").redirectErrorStream(true).start().run {
@@ -22,6 +23,30 @@ object HShell {
 
     val lockScreen get() = execSU("input keyevent KEYCODE_POWER").first == 0
 
+    fun setAppsFrozen(packages: List<String>, frozen: Boolean): Boolean {
+        val valid = packages.filter(::isSafePackage)
+        if (valid.isEmpty()) return true
+        val u = userArg
+        val script = buildString {
+            for (pkg in valid) {
+                if (frozen) {
+                    // Suspend first so system_server blocks any respawn when force-stop kills the app.
+                    append("pm suspend ").append(u).append(' ').append(pkg).append(" || exit 1\n")
+                    if (HTarget.P) {
+                        append("appops set ").append(u).append(' ').append(pkg).append(" RUN_ANY_IN_BACKGROUND ignore\n")
+                    }
+                    append("am force-stop ").append(u).append(' ').append(pkg).append('\n')
+                } else {
+                    append("pm unsuspend ").append(u).append(' ').append(pkg).append(" || exit 1\n")
+                    if (HTarget.P) {
+                        append("appops set ").append(u).append(' ').append(pkg).append(" RUN_ANY_IN_BACKGROUND allow\n")
+                    }
+                }
+            }
+        }
+        return execSU(script).first == 0
+    }
+
     fun forceStopApp(packageName: String): Boolean = execSU("am force-stop $userArg $packageName").first == 0
 
     fun setAppDisabled(packageName: String, disabled: Boolean): Boolean =
@@ -31,7 +56,7 @@ object HShell {
         execSU("pm ${if (hidden) "hide" else "unhide"} $userArg $packageName").first == 0
 
     fun setAppSuspended(packageName: String, suspended: Boolean): Boolean =
-        execSU("pm ${if (suspended) "suspend" else "unsuspend"} $userArg $packageName").first == 0
+        setAppsFrozen(listOf(packageName), suspended)
 
     fun uninstallApp(packageName: String) = execSU(
         "pm ${if (HPackages.canUninstallNormally(packageName)) "uninstall" else "uninstall $userArg"} $packageName"
